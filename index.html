@@ -50,6 +50,24 @@
   .buang-log .b{ font-size:12px; color:var(--ink-soft); }
   .buang-log button{ border:1.5px solid var(--line); background:#fff; color:#B91C1C; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer; }
   .tab-btn.active{ background:var(--paper); color:var(--gold-dark); }
+  .cek-card .nm{ font-size:16px; font-weight:700; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .cek-badge{ font-size:11px; font-weight:700; border-radius:999px; padding:3px 9px; color:#fff; white-space:nowrap; }
+  .cek-rinci{ font-size:12.5px; color:var(--ink-soft); margin:6px 0 2px; }
+  .cek-rinci div{ display:flex; justify-content:space-between; padding:2px 0; }
+  .cek-harus{ display:flex; justify-content:space-between; font-weight:700; font-size:16px; border-top:1px dashed var(--line); padding-top:8px; margin-top:4px; }
+  .cek-hasil{ border-radius:10px; padding:9px 12px; font-weight:700; font-size:15px; margin:8px 0; text-align:center; }
+  .cek-hasil.pas{ background:#DCFCE7; color:#166534; }
+  .cek-hasil.lebih{ background:#DBEAFE; color:#1E40AF; }
+  .cek-hasil.kurang{ background:#FEE2E2; color:#991B1B; }
+  .cek-pilih{ display:flex; gap:8px; margin:6px 0; }
+  .cek-pilih button{ flex:1; padding:11px 6px; border-radius:10px; border:2px solid var(--line); background:#fff; font-weight:700; font-size:13.5px; cursor:pointer; color:var(--ink); }
+  .cek-pilih button.on{ border-color:var(--danger); background:#FEF2F2; color:var(--danger); }
+  .cek-item{ border-top:1px solid var(--line); padding:10px 0; }
+  .cek-item .a{ font-weight:600; font-size:14px; }
+  .cek-item .b{ font-size:12px; color:var(--ink-soft); margin-top:2px; }
+  .cek-item .btns{ display:flex; gap:8px; margin-top:8px; }
+  .cek-item .btns button{ flex:1; padding:8px; border-radius:8px; border:1.5px solid var(--line); background:#fff; font-weight:600; font-size:12.5px; cursor:pointer; }
+
 
   main{ max-width:520px; margin:0 auto; padding:18px 16px 0; }
   .screen{ display:none; }
@@ -185,6 +203,7 @@
     <button class="tab-btn" data-screen="acuanStockScreen">Acuan Stock</button>
     <button class="tab-btn active" data-screen="listScreen">Revisi Data</button>
     <button class="tab-btn" data-screen="stockScreen">Set Stock Awal</button>
+    <button class="tab-btn" data-screen="cekSetoranScreen">Cek Setoran</button>
     <button class="tab-btn" data-screen="buangScreen">Dibuang</button>
     <button class="tab-btn" data-screen="riwayatScreen">Riwayat</button>
   </div>
@@ -283,6 +302,26 @@
     </p>
   </section>
 
+  <!-- ===================== CEK SETORAN ===================== -->
+  <section class="screen" id="cekSetoranScreen">
+    <div class="card">
+      <p class="form-section-title" style="margin-top:0">Cek Setoran Rider</p>
+      <p style="font-size:12.5px; color:var(--ink-soft); margin:0 0 10px;">Hitung uang cash yang diserahkan rider, lalu ketik jumlahnya. Kalau kurang, pilih: dibayar besok atau potong gaji bulanan.</p>
+      <label for="cekTanggal">Tanggal setoran</label>
+      <input type="date" id="cekTanggal">
+    </div>
+    <div id="cekList"><p class="empty-note">Memuat...</p></div>
+    <p class="status" id="cekStatusMsg"></p>
+    <div class="card" style="margin-top:18px;">
+      <p class="form-section-title" style="margin-top:0">Kurang Setor Belum Lunas</p>
+      <div id="cekBelumLunas"><p class="empty-note">Tidak ada.</p></div>
+    </div>
+    <div class="card">
+      <p class="form-section-title" style="margin-top:0">Riwayat Selisih</p>
+      <div id="cekRiwayat"><p class="empty-note">Belum ada.</p></div>
+    </div>
+  </section>
+
   <!-- ===================== PRODUK DIBUANG ===================== -->
   <section class="screen" id="buangScreen">
     <div class="card">
@@ -351,7 +390,7 @@
 // PENTING: pakai URL Web App Apps Script YANG SAMA dengan Jeda Rider
 // (satu Google Sheet, satu backend, dua aplikasi).
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbys_3TssKzKvycmsQqI8MHg12aqUnFUpuTl8ZACXAyUrK5mnWNsaC1bmbMd1Tt8GhTl/exec";
-const APP_VERSION = "2026-11-17-dibuang-v10"; // ganti tiap update, buat cek device mana yg belum update
+const APP_VERSION = "2026-12-03-cek-setoran-v11"; // ganti tiap update, buat cek device mana yg belum update
 document.getElementById("appVersionLabel").textContent = APP_VERSION;
 // ==================================================
 
@@ -385,6 +424,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     showScreen(btn.dataset.screen);
     if(btn.dataset.screen === "stockScreen") loadStockScreen();
     if(btn.dataset.screen === "buangScreen") loadBuangScreen();
+    if(btn.dataset.screen === "cekSetoranScreen") loadCekSetoran();
     if(btn.dataset.screen === "riwayatScreen") loadRiwayat();
     if(btn.dataset.screen === "acuanStockScreen") loadAcuanStock();
   });
@@ -407,6 +447,120 @@ async function apiPost(payload){
   const data = await res.json().catch(() => { throw new Error("Respon server tidak valid"); });
   if(data.status !== "ok") throw new Error(data.message || "Server menolak permintaan");
   return data;
+}
+
+// ---------- Cek Setoran ----------
+let cekData = null;
+const tglPendekCek = d => d ? new Date(d + "T00:00:00").toLocaleDateString("id-ID", { weekday:"short", day:"numeric", month:"short" }) : "";
+const WARNA_CEK = { "Sesuai": "#16A34A", "Lebih": "#2563EB", "Dibayar Besok": "#D97706", "Potong Gaji": "#B91C1C" };
+$("cekTanggal").addEventListener("change", () => loadCekSetoran());
+async function loadCekSetoran(){
+  if(!$("cekTanggal").value) $("cekTanggal").value = new Date().toLocaleDateString("en-CA");
+  $("cekStatusMsg").textContent = ""; $("cekList").innerHTML = '<p class="empty-note">Memuat...</p>';
+  try{
+    const d = await apiGet({ action: "getCekSetoran", tanggal: $("cekTanggal").value });
+    if(!d.rows) throw new Error("server belum diupdate. Tempel Code.gs terbaru ke Kode.gs lalu Deploy → New version.");
+    cekData = d; renderCekSetoran();
+  }catch(e){ $("cekList").innerHTML = ""; $("cekStatusMsg").textContent = "Gagal memuat: " + e.message; $("cekStatusMsg").className = "status err"; }
+}
+function renderCekSetoran(){
+  const d = cekData;
+  $("cekList").innerHTML = !d.rows.length ? '<div class="card"><p class="empty-note">Belum ada rider yang setor di tanggal ini.</p></div>' : d.rows.map((r, i) => {
+    const c = r.cek;
+    const badge = c ? `<span class="cek-badge" style="background:${WARNA_CEK[c.tindakan] || "#6B7280"}">${c.tindakan === "Dibayar Besok" && c.status === "Lunas" ? "Sudah dibayar" : c.tindakan}</span>` : '<span class="cek-badge" style="background:#9CA3AF">Belum dicek</span>';
+    const berubah = c && !r.hilang && c.seharusnya !== r.setoranCash;
+    return `<div class="card cek-card" data-i="${i}">
+      <div class="nm"><span>${r.rider}</span>${badge}</div>
+      ${r.hilang ? '<p style="color:var(--danger); font-size:12.5px;">Setoran rider ini sudah dihapus dari sistem.</p>' : `
+      <div class="cek-rinci">
+        <div><span>Total penjualan</span><span>${formatRupiah(r.total)}</span></div>
+        ${(() => {
+          const komisi = String(r.ambilKomisi || "Harian") === "Harian" ? r.komisi : 0;
+          const lain = r.setoranCash - (r.total + (r.modal || 0) - komisi - (r.operasional || 0) - r.qris - r.esBatu);
+          return [
+            r.modal ? `<div><span>+ Modal kembalian</span><span>${formatRupiah(r.modal)}</span></div>` : "",
+            komisi ? `<div><span>− Komisi harian</span><span>${formatRupiah(komisi)}</span></div>` : "",
+            r.operasional ? `<div><span>− Insentif</span><span>${formatRupiah(r.operasional)}</span></div>` : "",
+            r.qris ? `<div><span>− QRIS</span><span>${formatRupiah(r.qris)}</span></div>` : "",
+            r.esBatu ? `<div><span>− Belanja es batu</span><span>${formatRupiah(r.esBatu)}</span></div>` : "",
+            lain ? `<div><span>± Lainnya</span><span>${formatRupiah(lain)}</span></div>` : ""
+          ].join("");
+        })()}
+      </div>
+      <div class="cek-harus"><span>Harus setor cash</span><span>${formatRupiah(r.setoranCash)}</span></div>`}
+      ${berubah ? `<p style="color:#92400E; background:#FEF3C7; border-radius:8px; padding:6px 9px; font-size:12px;">Data setoran berubah sejak dicek (dulu ${formatRupiah(c.seharusnya)}). Simpan ulang supaya selisihnya benar.</p>` : ""}
+      ${r.hilang ? "" : `
+      <label>Uang cash diterima</label>
+      <input type="text" class="cekTerima" inputmode="numeric" placeholder="Rp0" value="${c ? formatRupiah(c.diterima) : ""}">
+      <div class="cekHasilBox"></div>
+      <div class="cekPilihBox" style="display:none;">
+        <div style="font-size:12.5px; font-weight:600; margin-top:4px;">Uang kurang, mau diapakan?</div>
+        <div class="cek-pilih">
+          <button type="button" data-t="Dibayar Besok">⏰ Dibayar besok</button>
+          <button type="button" data-t="Potong Gaji">✂️ Potong gaji</button>
+        </div>
+        <p class="cekPilihInfo" style="font-size:11.5px; color:var(--ink-soft); margin:2px 0 0;"></p>
+      </div>
+      <input type="text" class="cekCatatan" placeholder="Catatan (opsional)" value="${c && c.catatan ? String(c.catatan).replace(/"/g, "&quot;") : ""}" style="margin-top:8px;">
+      <button class="primary cekSimpan" style="margin-top:10px;">${c ? "Simpan Ulang" : "Simpan"}</button>`}
+    </div>`;
+  }).join("");
+  document.querySelectorAll("#cekList .cek-card").forEach(card => {
+    const r = d.rows[Number(card.dataset.i)];
+    const inp = card.querySelector(".cekTerima"); if(!inp) return;
+    let tindakan = r.cek && (r.cek.tindakan === "Dibayar Besok" || r.cek.tindakan === "Potong Gaji") ? r.cek.tindakan : "";
+    attachRupiahInput(inp);
+    const pilihBtns = card.querySelectorAll(".cek-pilih button");
+    const perbarui = () => {
+      const ada = inp.value.trim() !== "";
+      const selisih = parseRupiahInput(inp) - r.setoranCash;
+      const box = card.querySelector(".cekHasilBox");
+      box.innerHTML = !ada ? "" : selisih === 0 ? '<div class="cek-hasil pas">✅ Pas, sesuai</div>'
+        : selisih > 0 ? `<div class="cek-hasil lebih">➕ Lebih ${formatRupiah(selisih)}</div>`
+        : `<div class="cek-hasil kurang">➖ Kurang ${formatRupiah(-selisih)}</div>`;
+      card.querySelector(".cekPilihBox").style.display = ada && selisih < 0 ? "" : "none";
+      pilihBtns.forEach(b => b.classList.toggle("on", b.dataset.t === tindakan));
+      card.querySelector(".cekPilihInfo").textContent = tindakan === "Dibayar Besok" ? "Masuk daftar \"Belum Lunas\" sampai rider membayar."
+        : tindakan === "Potong Gaji" ? "Otomatis masuk potongan gaji bulanan rider (Jeda Owner → HR → Gaji)." : "";
+    };
+    inp.addEventListener("input", perbarui);
+    pilihBtns.forEach(b => b.addEventListener("click", () => { tindakan = b.dataset.t; perbarui(); }));
+    perbarui();
+    card.querySelector(".cekSimpan").addEventListener("click", async e => {
+      const btn = e.currentTarget;
+      if(inp.value.trim() === ""){ alert("Ketik dulu uang cash yang diterima."); return; }
+      const diterima = parseRupiahInput(inp), selisih = diterima - r.setoranCash;
+      if(selisih < 0 && !tindakan){ alert("Uang kurang. Pilih dulu: Dibayar besok atau Potong gaji."); return; }
+      if(selisih < 0 && tindakan === "Potong Gaji" && !confirm(`Potong gaji ${r.rider} sebesar ${formatRupiah(-selisih)}?`)) return;
+      btn.disabled = true; btn.textContent = "Menyimpan...";
+      try{
+        await apiPost({ action: "simpanCekSetoran", pin: getPin(), rider: r.rider, tanggal: d.tanggal, diterima,
+          tindakan: selisih < 0 ? tindakan : "", catatan: card.querySelector(".cekCatatan").value.trim() });
+        await loadCekSetoran();
+      }catch(err){ btn.disabled = false; btn.textContent = "Simpan"; alert("Gagal menyimpan: " + err.message); }
+    });
+  });
+  // Belum lunas
+  $("cekBelumLunas").innerHTML = !d.belumLunas.length ? '<p class="empty-note">Tidak ada. 👍</p>' : d.belumLunas.map(c => `
+    <div class="cek-item" data-id="${c.id}">
+      <div class="a">${c.rider} · kurang ${formatRupiah(-c.selisih)}</div>
+      <div class="b">Setoran ${tglPendekCek(c.tanggal)}${c.catatan ? " · " + c.catatan : ""}</div>
+      <div class="btns"><button data-jadi="Lunas" style="color:#166534;">✅ Sudah dibayar</button><button data-jadi="Potong Gaji" style="color:#B91C1C;">✂️ Potong gaji</button></div>
+    </div>`).join("");
+  document.querySelectorAll("#cekBelumLunas .btns button").forEach(b => b.addEventListener("click", async () => {
+    const it = b.closest(".cek-item"), c = d.belumLunas.find(x => x.id === it.dataset.id);
+    const teks = b.dataset.jadi === "Lunas" ? `${c.rider} sudah membayar kurang setor ${formatRupiah(-c.selisih)}?` : `Potong gaji ${c.rider} sebesar ${formatRupiah(-c.selisih)}?`;
+    if(!confirm(teks)) return;
+    b.disabled = true; b.textContent = "Menyimpan...";
+    try{ await apiPost({ action: "selesaikanCekSetoran", pin: getPin(), id: c.id, jadi: b.dataset.jadi }); await loadCekSetoran(); }
+    catch(err){ b.disabled = false; alert("Gagal: " + err.message); }
+  }));
+  // Riwayat selisih
+  $("cekRiwayat").innerHTML = !d.riwayat.length ? '<p class="empty-note">Belum ada selisih.</p>' : d.riwayat.map(c => `
+    <div class="cek-item">
+      <div class="a">${c.rider} · ${c.selisih > 0 ? "lebih" : "kurang"} ${formatRupiah(Math.abs(c.selisih))}</div>
+      <div class="b">${tglPendekCek(c.tanggal)} · ${c.tindakan}${c.tindakan === "Dibayar Besok" ? (c.status === "Lunas" ? " (lunas " + tglPendekCek(c.tanggalLunas) + ")" : " (belum lunas)") : ""}${c.catatan ? " · " + c.catatan : ""}</div>
+    </div>`).join("");
 }
 
 // ---------- PIN Gate ----------
