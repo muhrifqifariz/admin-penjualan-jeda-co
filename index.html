@@ -306,14 +306,14 @@
   <section class="screen" id="cekSetoranScreen">
     <div class="card">
       <p class="form-section-title" style="margin-top:0">Cek Setoran Rider</p>
-      <p style="font-size:12.5px; color:var(--ink-soft); margin:0 0 10px;">Hitung uang cash yang diserahkan rider, lalu ketik jumlahnya. Kalau kurang, pilih: dibayar besok atau potong gaji bulanan.</p>
+      <p style="font-size:12.5px; color:var(--ink-soft); margin:0 0 10px;">Hitung uang cash yang diserahkan rider, lalu ketik jumlahnya. Kalau kurang atau lebih, pilih: diselesaikan besok atau masuk gaji bulanan.</p>
       <label for="cekTanggal">Tanggal setoran</label>
       <input type="date" id="cekTanggal">
     </div>
     <div id="cekList"><p class="empty-note">Memuat...</p></div>
     <p class="status" id="cekStatusMsg"></p>
     <div class="card" style="margin-top:18px;">
-      <p class="form-section-title" style="margin-top:0">Kurang Setor Belum Lunas</p>
+      <p class="form-section-title" style="margin-top:0">Belum Selesai (dibayar / dikembalikan besok)</p>
       <div id="cekBelumLunas"><p class="empty-note">Tidak ada.</p></div>
     </div>
     <div class="card">
@@ -390,7 +390,7 @@
 // PENTING: pakai URL Web App Apps Script YANG SAMA dengan Jeda Rider
 // (satu Google Sheet, satu backend, dua aplikasi).
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbys_3TssKzKvycmsQqI8MHg12aqUnFUpuTl8ZACXAyUrK5mnWNsaC1bmbMd1Tt8GhTl/exec";
-const APP_VERSION = "2026-12-03-cek-setoran-v11"; // ganti tiap update, buat cek device mana yg belum update
+const APP_VERSION = "2026-12-05-cek-setoran-lebih-v12"; // ganti tiap update, buat cek device mana yg belum update
 document.getElementById("appVersionLabel").textContent = APP_VERSION;
 // ==================================================
 
@@ -452,7 +452,13 @@ async function apiPost(payload){
 // ---------- Cek Setoran ----------
 let cekData = null;
 const tglPendekCek = d => d ? new Date(d + "T00:00:00").toLocaleDateString("id-ID", { weekday:"short", day:"numeric", month:"short" }) : "";
-const WARNA_CEK = { "Sesuai": "#16A34A", "Lebih": "#2563EB", "Dibayar Besok": "#D97706", "Potong Gaji": "#B91C1C" };
+const WARNA_CEK = { "Sesuai": "#16A34A", "Lebih": "#2563EB", "Dibayar Besok": "#D97706", "Potong Gaji": "#B91C1C", "Dikembalikan Besok": "#D97706", "Tambah Gaji": "#2563EB" };
+const PILIHAN_CEK = {
+  kurang: { judul: "Uang kurang, mau diapakan?", a: ["Dibayar Besok", "⏰ Dibayar besok", "Masuk daftar \"Belum Selesai\" sampai rider membayar."],
+            b: ["Potong Gaji", "✂️ Potong gaji", "Otomatis masuk potongan gaji bulanan rider (Jeda Owner → HR → Gaji)."] },
+  lebih:  { judul: "Uang lebih, mau diapakan?", a: ["Dikembalikan Besok", "↩️ Dikembalikan besok", "Masuk daftar \"Belum Selesai\" sampai uangnya dikembalikan ke rider."],
+            b: ["Tambah Gaji", "➕ Tambah gaji", "Otomatis masuk tambahan gaji bulanan rider (Jeda Owner → HR → Gaji)."] }
+};
 $("cekTanggal").addEventListener("change", () => loadCekSetoran());
 async function loadCekSetoran(){
   if(!$("cekTanggal").value) $("cekTanggal").value = new Date().toLocaleDateString("en-CA");
@@ -467,7 +473,7 @@ function renderCekSetoran(){
   const d = cekData;
   $("cekList").innerHTML = !d.rows.length ? '<div class="card"><p class="empty-note">Belum ada rider yang setor di tanggal ini.</p></div>' : d.rows.map((r, i) => {
     const c = r.cek;
-    const badge = c ? `<span class="cek-badge" style="background:${WARNA_CEK[c.tindakan] || "#6B7280"}">${c.tindakan === "Dibayar Besok" && c.status === "Lunas" ? "Sudah dibayar" : c.tindakan}</span>` : '<span class="cek-badge" style="background:#9CA3AF">Belum dicek</span>';
+    const badge = c ? `<span class="cek-badge" style="background:${WARNA_CEK[c.tindakan] || "#6B7280"}">${c.status === "Lunas" ? (c.tindakan === "Dibayar Besok" ? "Sudah dibayar" : "Sudah dikembalikan") : c.tindakan}</span>` : '<span class="cek-badge" style="background:#9CA3AF">Belum dicek</span>';
     const berubah = c && !r.hilang && c.seharusnya !== r.setoranCash;
     return `<div class="card cek-card" data-i="${i}">
       <div class="nm"><span>${r.rider}</span>${badge}</div>
@@ -494,10 +500,10 @@ function renderCekSetoran(){
       <input type="text" class="cekTerima" inputmode="numeric" placeholder="Rp0" value="${c ? formatRupiah(c.diterima) : ""}">
       <div class="cekHasilBox"></div>
       <div class="cekPilihBox" style="display:none;">
-        <div style="font-size:12.5px; font-weight:600; margin-top:4px;">Uang kurang, mau diapakan?</div>
+        <div class="cekPilihJudul" style="font-size:12.5px; font-weight:600; margin-top:4px;"></div>
         <div class="cek-pilih">
-          <button type="button" data-t="Dibayar Besok">⏰ Dibayar besok</button>
-          <button type="button" data-t="Potong Gaji">✂️ Potong gaji</button>
+          <button type="button" class="pA"></button>
+          <button type="button" class="pB"></button>
         </div>
         <p class="cekPilihInfo" style="font-size:11.5px; color:var(--ink-soft); margin:2px 0 0;"></p>
       </div>
@@ -508,7 +514,7 @@ function renderCekSetoran(){
   document.querySelectorAll("#cekList .cek-card").forEach(card => {
     const r = d.rows[Number(card.dataset.i)];
     const inp = card.querySelector(".cekTerima"); if(!inp) return;
-    let tindakan = r.cek && (r.cek.tindakan === "Dibayar Besok" || r.cek.tindakan === "Potong Gaji") ? r.cek.tindakan : "";
+    let tindakan = r.cek && ["Dibayar Besok", "Potong Gaji", "Dikembalikan Besok", "Tambah Gaji"].includes(r.cek.tindakan) ? r.cek.tindakan : "";
     attachRupiahInput(inp);
     const pilihBtns = card.querySelectorAll(".cek-pilih button");
     const perbarui = () => {
@@ -518,10 +524,13 @@ function renderCekSetoran(){
       box.innerHTML = !ada ? "" : selisih === 0 ? '<div class="cek-hasil pas">✅ Pas, sesuai</div>'
         : selisih > 0 ? `<div class="cek-hasil lebih">➕ Lebih ${formatRupiah(selisih)}</div>`
         : `<div class="cek-hasil kurang">➖ Kurang ${formatRupiah(-selisih)}</div>`;
-      card.querySelector(".cekPilihBox").style.display = ada && selisih < 0 ? "" : "none";
-      pilihBtns.forEach(b => b.classList.toggle("on", b.dataset.t === tindakan));
-      card.querySelector(".cekPilihInfo").textContent = tindakan === "Dibayar Besok" ? "Masuk daftar \"Belum Lunas\" sampai rider membayar."
-        : tindakan === "Potong Gaji" ? "Otomatis masuk potongan gaji bulanan rider (Jeda Owner → HR → Gaji)." : "";
+      card.querySelector(".cekPilihBox").style.display = ada && selisih !== 0 ? "" : "none";
+      if(!ada || selisih === 0) return;
+      const P = PILIHAN_CEK[selisih < 0 ? "kurang" : "lebih"];
+      if(tindakan && tindakan !== P.a[0] && tindakan !== P.b[0]) tindakan = ""; // ganti kurang <-> lebih
+      card.querySelector(".cekPilihJudul").textContent = P.judul;
+      [[card.querySelector(".pA"), P.a], [card.querySelector(".pB"), P.b]].forEach(([b, x]) => { b.dataset.t = x[0]; b.textContent = x[1]; b.classList.toggle("on", tindakan === x[0]); });
+      card.querySelector(".cekPilihInfo").textContent = tindakan === P.a[0] ? P.a[2] : tindakan === P.b[0] ? P.b[2] : "";
     };
     inp.addEventListener("input", perbarui);
     pilihBtns.forEach(b => b.addEventListener("click", () => { tindakan = b.dataset.t; perbarui(); }));
@@ -531,25 +540,32 @@ function renderCekSetoran(){
       if(inp.value.trim() === ""){ alert("Ketik dulu uang cash yang diterima."); return; }
       const diterima = parseRupiahInput(inp), selisih = diterima - r.setoranCash;
       if(selisih < 0 && !tindakan){ alert("Uang kurang. Pilih dulu: Dibayar besok atau Potong gaji."); return; }
-      if(selisih < 0 && tindakan === "Potong Gaji" && !confirm(`Potong gaji ${r.rider} sebesar ${formatRupiah(-selisih)}?`)) return;
+      if(selisih > 0 && !tindakan){ alert("Uang lebih. Pilih dulu: Dikembalikan besok atau Tambah gaji."); return; }
+      if(tindakan === "Potong Gaji" && !confirm(`Potong gaji ${r.rider} sebesar ${formatRupiah(-selisih)}?`)) return;
+      if(tindakan === "Tambah Gaji" && !confirm(`Tambah gaji ${r.rider} sebesar ${formatRupiah(selisih)}?`)) return;
       btn.disabled = true; btn.textContent = "Menyimpan...";
       try{
         await apiPost({ action: "simpanCekSetoran", pin: getPin(), rider: r.rider, tanggal: d.tanggal, diterima,
-          tindakan: selisih < 0 ? tindakan : "", catatan: card.querySelector(".cekCatatan").value.trim() });
+          tindakan: selisih !== 0 ? tindakan : "", catatan: card.querySelector(".cekCatatan").value.trim() });
         await loadCekSetoran();
       }catch(err){ btn.disabled = false; btn.textContent = "Simpan"; alert("Gagal menyimpan: " + err.message); }
     });
   });
   // Belum lunas
-  $("cekBelumLunas").innerHTML = !d.belumLunas.length ? '<p class="empty-note">Tidak ada. 👍</p>' : d.belumLunas.map(c => `
-    <div class="cek-item" data-id="${c.id}">
-      <div class="a">${c.rider} · kurang ${formatRupiah(-c.selisih)}</div>
-      <div class="b">Setoran ${tglPendekCek(c.tanggal)}${c.catatan ? " · " + c.catatan : ""}</div>
-      <div class="btns"><button data-jadi="Lunas" style="color:#166534;">✅ Sudah dibayar</button><button data-jadi="Potong Gaji" style="color:#B91C1C;">✂️ Potong gaji</button></div>
-    </div>`).join("");
+  $("cekBelumLunas").innerHTML = !d.belumLunas.length ? '<p class="empty-note">Tidak ada. 👍</p>' : d.belumLunas.map(c => {
+    const kurang = c.selisih < 0;
+    return `<div class="cek-item" data-id="${c.id}">
+      <div class="a">${c.rider} · ${kurang ? "kurang setor" : "lebih setor"} ${formatRupiah(Math.abs(c.selisih))}</div>
+      <div class="b">Setoran ${tglPendekCek(c.tanggal)} · ${kurang ? "rider harus bayar" : "uang harus dikembalikan ke rider"}${c.catatan ? " · " + c.catatan : ""}</div>
+      <div class="btns">${kurang
+        ? '<button data-jadi="Lunas" style="color:#166534;">✅ Sudah dibayar</button><button data-jadi="Potong Gaji" style="color:#B91C1C;">✂️ Potong gaji</button>'
+        : '<button data-jadi="Lunas" style="color:#166534;">✅ Sudah dikembalikan</button><button data-jadi="Tambah Gaji" style="color:#1E40AF;">➕ Tambah gaji</button>'}</div>
+    </div>`; }).join("");
   document.querySelectorAll("#cekBelumLunas .btns button").forEach(b => b.addEventListener("click", async () => {
     const it = b.closest(".cek-item"), c = d.belumLunas.find(x => x.id === it.dataset.id);
-    const teks = b.dataset.jadi === "Lunas" ? `${c.rider} sudah membayar kurang setor ${formatRupiah(-c.selisih)}?` : `Potong gaji ${c.rider} sebesar ${formatRupiah(-c.selisih)}?`;
+    const rp = formatRupiah(Math.abs(c.selisih));
+    const teks = b.dataset.jadi === "Lunas" ? (c.selisih < 0 ? `${c.rider} sudah membayar kurang setor ${rp}?` : `Uang lebih ${rp} sudah dikembalikan ke ${c.rider}?`)
+      : b.dataset.jadi === "Potong Gaji" ? `Potong gaji ${c.rider} sebesar ${rp}?` : `Tambah gaji ${c.rider} sebesar ${rp}?`;
     if(!confirm(teks)) return;
     b.disabled = true; b.textContent = "Menyimpan...";
     try{ await apiPost({ action: "selesaikanCekSetoran", pin: getPin(), id: c.id, jadi: b.dataset.jadi }); await loadCekSetoran(); }
@@ -559,7 +575,7 @@ function renderCekSetoran(){
   $("cekRiwayat").innerHTML = !d.riwayat.length ? '<p class="empty-note">Belum ada selisih.</p>' : d.riwayat.map(c => `
     <div class="cek-item">
       <div class="a">${c.rider} · ${c.selisih > 0 ? "lebih" : "kurang"} ${formatRupiah(Math.abs(c.selisih))}</div>
-      <div class="b">${tglPendekCek(c.tanggal)} · ${c.tindakan}${c.tindakan === "Dibayar Besok" ? (c.status === "Lunas" ? " (lunas " + tglPendekCek(c.tanggalLunas) + ")" : " (belum lunas)") : ""}${c.catatan ? " · " + c.catatan : ""}</div>
+      <div class="b">${tglPendekCek(c.tanggal)} · ${c.tindakan}${["Dibayar Besok", "Dikembalikan Besok"].includes(c.tindakan) ? (c.status === "Lunas" ? " (selesai " + tglPendekCek(c.tanggalLunas) + ")" : " (belum selesai)") : ""}${c.catatan ? " · " + c.catatan : ""}</div>
     </div>`).join("");
 }
 
