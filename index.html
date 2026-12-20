@@ -400,7 +400,7 @@
 // PENTING: pakai URL Web App Apps Script YANG SAMA dengan Jeda Rider
 // (satu Google Sheet, satu backend, dua aplikasi).
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbys_3TssKzKvycmsQqI8MHg12aqUnFUpuTl8ZACXAyUrK5mnWNsaC1bmbMd1Tt8GhTl/exec";
-const APP_VERSION = "2026-12-19-dibuang-wa-v13"; // ganti tiap update, buat cek device mana yg belum update
+const APP_VERSION = "2026-12-20-stock-wa-foto-v14"; // ganti tiap update, buat cek device mana yg belum update
 document.getElementById("appVersionLabel").textContent = APP_VERSION;
 // ==================================================
 
@@ -894,8 +894,8 @@ function updateStockSummary(){
   summaryCard.style.display = "block";
 }
 
-// Kirim ringkasan stock awal (hanya menu yang diisi) ke WhatsApp
-function teksStockWa(){
+// Kirim ringkasan stock awal (hanya menu yang diisi) ke WhatsApp: gambar + teks
+function dataStockWa(){
   const rider = $("stockRider").value, tanggal = $("stockTanggal").value;
   const tgl = tanggal ? new Date(tanggal + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
   const grup = {}, urutan = [];
@@ -905,23 +905,88 @@ function teksStockWa(){
     if(v <= 0) return;
     const g = item.dataset.kategori === "Cookies" ? "Cookies" : (item.dataset.sub && item.dataset.sub !== "Cup" ? "Minuman " + item.dataset.sub : "Minuman Cup");
     if(!grup[g]){ grup[g] = []; urutan.push(g); }
-    grup[g].push(`• ${item.dataset.menu}: ${v} ${item.dataset.satuan}`);
+    grup[g].push({ menu: item.dataset.menu, qty: v, satuan: item.dataset.satuan || "" });
     if(item.dataset.kategori === "Cookies") pcs += v; else cup += v * (parseFloat(item.dataset.konversi) || 1);
   });
-  if(!urutan.length) return "";
-  const baris = [`*Stock Awal ${rider}*`, tgl, ""];
-  urutan.sort((x, y) => (x === "Cookies") - (y === "Cookies")).forEach(g => { baris.push(`*${g}*`, ...grup[g], ""); });
-  baris.push(`*Total:* ${cup} cup minuman` + (pcs ? ` dan ${pcs} pcs cookies` : ""));
+  urutan.sort((x, y) => (x === "Cookies") - (y === "Cookies"));
+  return { rider, tanggal, tgl, grup, urutan, cup, pcs };
+}
+function teksStockWa(d){
+  d = d || dataStockWa();
+  if(!d.urutan.length) return "";
+  const baris = [`*Stock Awal ${d.rider}*`, d.tgl, ""];
+  d.urutan.forEach(g => { baris.push(`*${g}*`, ...d.grup[g].map(i => `• ${i.menu}: ${i.qty} ${i.satuan}`), ""); });
+  baris.push(`*Total:* ${d.cup} cup minuman` + (d.pcs ? ` dan ${d.pcs} pcs cookies` : ""));
   return baris.join("\n");
 }
+function muatLogoStock(){
+  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "logo-header.png"; });
+}
+// Gambar digambar langsung di canvas (bukan screenshot HTML) supaya spasi & huruf tidak hilang di Android
+async function buatGambarStock(d){
+  const W = 400, S = 2, PAD = 22, F = '"Inter","Segoe UI",Roboto,Arial,sans-serif';
+  const logo = await muatLogoStock();
+  const baris = 26, judulGrup = 34;
+  let H = 118 + 16;
+  d.urutan.forEach(g => { H += judulGrup + d.grup[g].length * baris + 8; });
+  H += 86;
+  const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
+  const x = c.getContext("2d"); x.scale(S, S);
+  x.fillStyle = "#F6F3EC"; x.fillRect(0, 0, W, H);
+  // header
+  x.fillStyle = "#A67C00"; x.fillRect(0, 0, W, 104);
+  let tx = PAD;
+  if(logo){ const lh = 52, lw = logo.width * lh / logo.height; x.drawImage(logo, PAD, 26, lw, lh); tx = PAD + lw + 14; }
+  x.fillStyle = "#fff"; x.textBaseline = "alphabetic";
+  x.font = `600 11px ${F}`; x.fillText("STOCK AWAL", tx, 40);
+  x.font = `700 22px ${F}`; x.fillText(d.rider, tx, 66);
+  x.font = `400 13px ${F}`; x.fillText(d.tgl, tx, 86);
+  let y = 118 + 16;
+  const kanan = (t, yy) => { x.textAlign = "right"; x.fillText(t, W - PAD, yy); x.textAlign = "left"; };
+  d.urutan.forEach(g => {
+    y += 14;
+    x.fillStyle = "#7A5B00"; x.font = `700 12px ${F}`; x.fillText(g.toUpperCase(), PAD, y);
+    y += 8; x.fillStyle = "#D9D3C3"; x.fillRect(PAD, y, W - PAD * 2, 1); y += 12;
+    d.grup[g].forEach(i => {
+      y += 14;
+      x.fillStyle = "#22261F"; x.font = `500 15px ${F}`; x.fillText(i.menu, PAD, y);
+      x.font = `700 15px ${F}`; kanan(`${i.qty} ${i.satuan}`, y);
+      y += baris - 14;
+    });
+    y += 8;
+  });
+  // total
+  y += 10;
+  x.fillStyle = "#1F6F50"; x.beginPath();
+  if(x.roundRect) x.roundRect(PAD, y, W - PAD * 2, 56, 12); else x.rect(PAD, y, W - PAD * 2, 56);
+  x.fill();
+  x.fillStyle = "#fff"; x.font = `600 13px ${F}`; x.fillText("Total bawaan", PAD + 14, y + 22);
+  x.font = `700 17px ${F}`; x.fillText(`${d.cup} cup minuman` + (d.pcs ? `  +  ${d.pcs} pcs cookies` : ""), PAD + 14, y + 44);
+  return await new Promise(res => c.toBlob(res, "image/png"));
+}
 $("stockWaBtn").addEventListener("click", async () => {
-  const msg = $("stockWaMsg"); msg.textContent = "";
-  const teks = teksStockWa();
-  if(!teks){ msg.textContent = "Isi stock minimal 1 menu dulu"; msg.className = "status err"; return; }
+  const msg = $("stockWaMsg"); msg.textContent = ""; msg.className = "status";
+  const d = dataStockWa();
+  if(!d.urutan.length){ msg.textContent = "Isi stock minimal 1 menu dulu"; msg.className = "status err"; return; }
+  const teks = teksStockWa(d);
+  const btn = $("stockWaBtn"); btn.disabled = true;
   try{
-    if(navigator.share){ await navigator.share({ text: teks }); return; }
-  }catch(e){ if(e && e.name === "AbortError") return; }
-  window.open("https://wa.me/?text=" + encodeURIComponent(teks), "_blank");
+    const blob = await buatGambarStock(d);
+    const nama = `stock-awal-${(d.rider || "rider").replace(/\s+/g, "-").toLowerCase()}-${d.tanggal}.png`;
+    const file = new File([blob], nama, { type: "image/png" });
+    if(navigator.canShare && navigator.canShare({ files: [file] })){
+      try{ await navigator.share({ files: [file], text: teks }); }
+      catch(e){ if(!(e && e.name === "AbortError")) throw e; }
+      return;
+    }
+    // HP/browser tidak bisa share gambar: unduh gambar, lalu buka WhatsApp dengan teksnya
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nama;
+    document.body.appendChild(a); a.click(); a.remove();
+    msg.textContent = "Gambar sudah diunduh. Lampirkan gambarnya di WhatsApp.";
+    window.open("https://wa.me/?text=" + encodeURIComponent(teks), "_blank");
+  }catch(e){
+    window.open("https://wa.me/?text=" + encodeURIComponent(teks), "_blank");
+  }finally{ btn.disabled = false; }
 });
 
 // ---------- Riwayat ----------
